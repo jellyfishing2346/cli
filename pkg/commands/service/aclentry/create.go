@@ -20,8 +20,9 @@ func NewCreateCommand(parent argparser.Registerer, g *global.Data) *CreateComman
 	}
 	c.CmdClause = parent.Command("create", "Add an ACL entry to an ACL").Alias("add")
 
-	// Required.
-	c.CmdClause.Flag("acl-id", "Alphanumeric string identifying a ACL").Required().StringVar(&c.aclID)
+	// Required: exactly one of --acl-id or --acl-name.
+	c.CmdClause.Flag("acl-id", aclIDFlagDesc).StringVar(&c.aclID)
+	c.CmdClause.Flag("acl-name", aclNameFlagDesc).Action(c.aclName.Set).StringVar(&c.aclName.Value)
 
 	// Optional.
 	c.CmdClause.Flag("comment", "A freeform descriptive note").Action(c.comment.Set).StringVar(&c.comment.Value)
@@ -49,6 +50,7 @@ type CreateCommand struct {
 	argparser.Base
 
 	aclID       string
+	aclName     argparser.OptionalString
 	comment     argparser.OptionalString
 	ip          argparser.OptionalString
 	negated     argparser.OptionalBool
@@ -58,12 +60,25 @@ type CreateCommand struct {
 
 // Exec invokes the application logic for the command.
 func (c *CreateCommand) Exec(_ io.Reader, out io.Writer) error {
+	if err := validateACLFlags(c.aclID, c.aclName); err != nil {
+		return err
+	}
+
 	serviceID, source, flag, err := argparser.ServiceID(c.serviceName, *c.Globals.Manifest, c.Globals.APIClient, c.Globals.ErrLog)
 	if err != nil {
 		return err
 	}
 	if c.Globals.Verbose() {
 		argparser.DisplayServiceID(serviceID, flag, source, out)
+	}
+
+	c.aclID, err = resolveACLID(c.Globals.APIClient, serviceID, c.aclID, c.aclName)
+	if err != nil {
+		c.Globals.ErrLog.AddWithContext(err, map[string]any{
+			"Service ID": serviceID,
+			"ACL name":   c.aclName.Value,
+		})
+		return err
 	}
 
 	input := c.constructInput(serviceID)

@@ -23,8 +23,9 @@ func NewUpdateCommand(parent argparser.Registerer, g *global.Data) *UpdateComman
 	}
 	c.CmdClause = parent.Command("update", "Update an ACL entry for a specified ACL")
 
-	// Required.
-	c.CmdClause.Flag("acl-id", "Alphanumeric string identifying a ACL").Required().StringVar(&c.aclID)
+	// Required: exactly one of --acl-id or --acl-name.
+	c.CmdClause.Flag("acl-id", aclIDFlagDesc).StringVar(&c.aclID)
+	c.CmdClause.Flag("acl-name", aclNameFlagDesc).Action(c.aclName.Set).StringVar(&c.aclName.Value)
 
 	// Optional.
 	c.CmdClause.Flag("comment", "A freeform descriptive note").Action(c.comment.Set).StringVar(&c.comment.Value)
@@ -54,6 +55,7 @@ type UpdateCommand struct {
 	argparser.Base
 
 	aclID       string
+	aclName     argparser.OptionalString
 	comment     argparser.OptionalString
 	file        argparser.OptionalString
 	id          argparser.OptionalString
@@ -65,12 +67,25 @@ type UpdateCommand struct {
 
 // Exec invokes the application logic for the command.
 func (c *UpdateCommand) Exec(_ io.Reader, out io.Writer) error {
+	if err := validateACLFlags(c.aclID, c.aclName); err != nil {
+		return err
+	}
+
 	serviceID, source, flag, err := argparser.ServiceID(c.serviceName, *c.Globals.Manifest, c.Globals.APIClient, c.Globals.ErrLog)
 	if err != nil {
 		return err
 	}
 	if c.Globals.Verbose() {
 		argparser.DisplayServiceID(serviceID, flag, source, out)
+	}
+
+	c.aclID, err = resolveACLID(c.Globals.APIClient, serviceID, c.aclID, c.aclName)
+	if err != nil {
+		c.Globals.ErrLog.AddWithContext(err, map[string]any{
+			"Service ID": serviceID,
+			"ACL name":   c.aclName.Value,
+		})
+		return err
 	}
 
 	if c.file.WasSet {

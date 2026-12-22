@@ -67,6 +67,10 @@
         {
           "cmd": "fastly acl-entry create --acl-id SU1Z0isxPaozGVKXdv0eY --ip 192.0.2.0 --negated",
           "title": "Add a negated ACL entry to the specified ACL"
+        },
+        {
+          "cmd": "fastly acl-entry create --acl-name my_acl --ip 192.0.2.0",
+          "title": "Add an ACL entry to an ACL identified by name"
         }
       ],
       "apis": [
@@ -100,6 +104,10 @@
         {
           "cmd": "fastly acl-entry list --acl-id SU1Z0isxPaozGVKXdv0eY",
           "title": "List ACL entries from the specified ACL"
+        },
+        {
+          "cmd": "fastly acl-entry list --acl-name my_acl",
+          "title": "List ACL entries from an ACL identified by name"
         }
       ],
       "apis": [

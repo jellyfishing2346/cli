@@ -21,8 +21,11 @@ func NewDescribeCommand(parent argparser.Registerer, g *global.Data) *DescribeCo
 	}
 	c.CmdClause = parent.Command("describe", "Retrieve a single ACL entry").Alias("get")
 
+	// Required: exactly one of --acl-id or --acl-name.
+	c.CmdClause.Flag("acl-id", aclIDFlagDesc).StringVar(&c.aclID)
+	c.CmdClause.Flag("acl-name", aclNameFlagDesc).Action(c.aclName.Set).StringVar(&c.aclName.Value)
+
 	// Required.
-	c.CmdClause.Flag("acl-id", "Alphanumeric string identifying a ACL").Required().StringVar(&c.aclID)
 	c.CmdClause.Flag("id", "Alphanumeric string identifying an ACL Entry").Required().StringVar(&c.id)
 
 	// Optional.
@@ -49,12 +52,17 @@ type DescribeCommand struct {
 	argparser.JSONOutput
 
 	aclID       string
+	aclName     argparser.OptionalString
 	id          string
 	serviceName argparser.OptionalServiceNameID
 }
 
 // Exec invokes the application logic for the command.
 func (c *DescribeCommand) Exec(_ io.Reader, out io.Writer) error {
+	if err := validateACLFlags(c.aclID, c.aclName); err != nil {
+		return err
+	}
+
 	if c.Globals.Verbose() && c.JSONOutput.Enabled {
 		return fsterr.ErrInvalidVerboseJSONCombo
 	}
@@ -65,6 +73,15 @@ func (c *DescribeCommand) Exec(_ io.Reader, out io.Writer) error {
 	}
 	if c.Globals.Verbose() {
 		argparser.DisplayServiceID(serviceID, flag, source, out)
+	}
+
+	c.aclID, err = resolveACLID(c.Globals.APIClient, serviceID, c.aclID, c.aclName)
+	if err != nil {
+		c.Globals.ErrLog.AddWithContext(err, map[string]any{
+			"Service ID": serviceID,
+			"ACL name":   c.aclName.Value,
+		})
+		return err
 	}
 
 	input := c.constructInput(serviceID)

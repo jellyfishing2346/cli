@@ -2,6 +2,7 @@ package aclentry_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -18,9 +19,9 @@ import (
 func TestACLEntryCreate(t *testing.T) {
 	scenarios := []testutil.CLIScenario{
 		{
-			Name:      "validate missing --acl-id flag",
+			Name:      "validate missing --acl-id and --acl-name flags",
 			Args:      "--ip 127.0.0.1",
-			WantError: "error parsing arguments: required flag --acl-id not provided",
+			WantError: "error parsing arguments: must provide --acl-id or --acl-name",
 		},
 		{
 			Name:      "validate missing --ip flag",
@@ -78,6 +79,47 @@ func TestACLEntryCreate(t *testing.T) {
 			Args:       "--acl-id 123 --ip 127.0.0.1 --negated --service-id 123",
 			WantOutput: "Created ACL entry '456' (ip: 127.0.0.1, negated: true, service: 123)",
 		},
+		{
+			Name:      "validate --acl-id and --acl-name together",
+			Args:      "--acl-id 123 --acl-name my_acl --ip 127.0.0.1 --service-id 123",
+			WantError: "invalid flag combination, --acl-id and --acl-name",
+		},
+		{
+			Name: "validate --acl-name is resolved to the ACL ID",
+			API: &mock.API{
+				GetServiceDetailsFn: activeVersion3,
+				GetACLFn:            getACLByName,
+				CreateACLEntryFn: func(_ context.Context, i *fastly.CreateACLEntryInput) (*fastly.ACLEntry, error) {
+					return nil, fmt.Errorf("ACL ID: %s", i.ACLID)
+				},
+			},
+			Args:      "--acl-name my_acl --ip 127.0.0.1 --service-id 123",
+			WantError: "ACL ID: 123-v3",
+		},
+		{
+			Name: "validate --acl-name uses the latest version when none is active",
+			API: &mock.API{
+				GetServiceDetailsFn: noActiveVersion,
+				ListVersionsFn: func(_ context.Context, _ *fastly.ListVersionsInput) ([]*fastly.Version, error) {
+					return []*fastly.Version{{Number: new(1)}, {Number: new(2)}}, nil
+				},
+				GetACLFn: getACLByName,
+				CreateACLEntryFn: func(_ context.Context, i *fastly.CreateACLEntryInput) (*fastly.ACLEntry, error) {
+					return nil, fmt.Errorf("ACL ID: %s", i.ACLID)
+				},
+			},
+			Args:      "--acl-name my_acl --ip 127.0.0.1 --service-id 123",
+			WantError: "ACL ID: 123-v2",
+		},
+		{
+			Name: "validate --acl-name lookup error",
+			API: &mock.API{
+				GetServiceDetailsFn: activeVersion3,
+				GetACLFn:            getACLByName,
+			},
+			Args:      "--acl-name missing_acl --ip 127.0.0.1 --service-id 123",
+			WantError: "error looking up ACL 'missing_acl' on service version 3",
+		},
 	}
 
 	testutil.RunCLIScenarios(t, []string{root.CommandName, sub.CommandName, "create"}, scenarios)
@@ -86,9 +128,9 @@ func TestACLEntryCreate(t *testing.T) {
 func TestACLEntryDelete(t *testing.T) {
 	scenarios := []testutil.CLIScenario{
 		{
-			Name:      "validate missing --acl-id flag",
+			Name:      "validate missing --acl-id and --acl-name flags",
 			Args:      "--id 456",
-			WantError: "error parsing arguments: required flag --acl-id not provided",
+			WantError: "error parsing arguments: must provide --acl-id or --acl-name",
 		},
 		{
 			Name:      "validate missing --id flag",
@@ -123,6 +165,18 @@ func TestACLEntryDelete(t *testing.T) {
 			Args:       "--acl-id 123 --id 456 --service-id 123",
 			WantOutput: "Deleted ACL entry '456' (service: 123)",
 		},
+		{
+			Name: "validate --acl-name is resolved to the ACL ID",
+			API: &mock.API{
+				GetServiceDetailsFn: activeVersion3,
+				GetACLFn:            getACLByName,
+				DeleteACLEntryFn: func(_ context.Context, i *fastly.DeleteACLEntryInput) error {
+					return fmt.Errorf("ACL ID: %s", i.ACLID)
+				},
+			},
+			Args:      "--acl-name my_acl --id 456 --service-id 123",
+			WantError: "ACL ID: 123-v3",
+		},
 	}
 
 	testutil.RunCLIScenarios(t, []string{root.CommandName, sub.CommandName, "delete"}, scenarios)
@@ -131,9 +185,9 @@ func TestACLEntryDelete(t *testing.T) {
 func TestACLEntryDescribe(t *testing.T) {
 	scenarios := []testutil.CLIScenario{
 		{
-			Name:      "validate missing --acl-id flag",
+			Name:      "validate missing --acl-id and --acl-name flags",
 			Args:      "--id 456",
-			WantError: "error parsing arguments: required flag --acl-id not provided",
+			WantError: "error parsing arguments: must provide --acl-id or --acl-name",
 		},
 		{
 			Name:      "validate missing --id flag",
@@ -166,6 +220,18 @@ func TestACLEntryDescribe(t *testing.T) {
 			Args:       "--acl-id 123 --id 456 --service-id 123",
 			WantOutput: "\nService ID: 123\nACL ID: 123\nID: 456\nIP: 127.0.0.1\nSubnet: 0\nNegated: false\nComment: \n\nCreated at: 2021-06-15 23:00:00 +0000 UTC\nUpdated at: 2021-06-15 23:00:00 +0000 UTC\nDeleted at: 2021-06-15 23:00:00 +0000 UTC\n",
 		},
+		{
+			Name: "validate --acl-name is resolved to the ACL ID",
+			API: &mock.API{
+				GetServiceDetailsFn: activeVersion3,
+				GetACLFn:            getACLByName,
+				GetACLEntryFn: func(_ context.Context, i *fastly.GetACLEntryInput) (*fastly.ACLEntry, error) {
+					return nil, fmt.Errorf("ACL ID: %s", i.ACLID)
+				},
+			},
+			Args:      "--acl-name my_acl --id 456 --service-id 123",
+			WantError: "ACL ID: 123-v3",
+		},
 	}
 
 	testutil.RunCLIScenarios(t, []string{root.CommandName, sub.CommandName, "describe"}, scenarios)
@@ -174,8 +240,8 @@ func TestACLEntryDescribe(t *testing.T) {
 func TestACLEntryList(t *testing.T) {
 	scenarios := []testutil.CLIScenario{
 		{
-			Name:      "validate missing --acl-id flag",
-			WantError: "error parsing arguments: required flag --acl-id not provided",
+			Name:      "validate missing --acl-id and --acl-name flags",
+			WantError: "error parsing arguments: must provide --acl-id or --acl-name",
 		},
 		{
 			Name:      "validate missing --service-id flag",
@@ -285,6 +351,21 @@ func TestACLEntryList(t *testing.T) {
 			Args:       "--acl-id 123 --per-page 1 --service-id 123 --verbose",
 			WantOutput: listACLEntriesOutputVerbose,
 		},
+		{
+			Name: "validate --acl-name is resolved to the ACL ID",
+			API: &mock.API{
+				GetServiceDetailsFn: activeVersion3,
+				GetACLFn:            getACLByName,
+				GetACLEntriesFn: func(ctx context.Context, i *fastly.GetACLEntriesInput) *fastly.ListPaginator[fastly.ACLEntry] {
+					return fastly.NewPaginator[fastly.ACLEntry](ctx, &mock.HTTPClient{
+						Errors:    []error{fmt.Errorf("ACL ID: %s", i.ACLID)},
+						Responses: []*http.Response{nil},
+					}, fastly.ListOpts{}, "/example")
+				},
+			},
+			Args:      "--acl-name my_acl --service-id 123",
+			WantError: "ACL ID: 123-v3",
+		},
 	}
 
 	testutil.RunCLIScenarios(t, []string{root.CommandName, sub.CommandName, "list"}, scenarios)
@@ -327,8 +408,8 @@ Deleted at: 2021-06-15 23:00:00 +0000 UTC
 func TestACLEntryUpdate(t *testing.T) {
 	scenarios := []testutil.CLIScenario{
 		{
-			Name:      "validate missing --acl-id flag",
-			WantError: "error parsing arguments: required flag --acl-id not provided",
+			Name:      "validate missing --acl-id and --acl-name flags",
+			WantError: "error parsing arguments: must provide --acl-id or --acl-name",
 		},
 		{
 			Name:      "validate missing --service-id flag",
@@ -400,6 +481,18 @@ func TestACLEntryUpdate(t *testing.T) {
 			Args:       `--acl-id 123 --file {"entries":[{"op":"create","ip":"127.0.0.1","subnet":8},{"op":"update"},{"op":"upsert"}]} --id 456 --service-id 123`,
 			WantOutput: "Updated 3 ACL entries (service: 123)",
 		},
+		{
+			Name: "validate --acl-name is resolved to the ACL ID",
+			API: &mock.API{
+				GetServiceDetailsFn: activeVersion3,
+				GetACLFn:            getACLByName,
+				UpdateACLEntryFn: func(_ context.Context, i *fastly.UpdateACLEntryInput) (*fastly.ACLEntry, error) {
+					return nil, fmt.Errorf("ACL ID: %s", i.ACLID)
+				},
+			},
+			Args:      "--acl-name my_acl --id 456 --ip 127.0.0.1 --service-id 123",
+			WantError: "ACL ID: 123-v3",
+		},
 	}
 
 	testutil.RunCLIScenarios(t, []string{root.CommandName, sub.CommandName, "update"}, scenarios)
@@ -418,4 +511,23 @@ func getACLEntry(_ context.Context, i *fastly.GetACLEntryInput) (*fastly.ACLEntr
 		DeletedAt: &t,
 		UpdatedAt: &t,
 	}, nil
+}
+
+// activeVersion3 reports version 3 as the service's active version.
+func activeVersion3(_ context.Context, _ *fastly.GetServiceDetailsInput) (*fastly.ServiceDetail, error) {
+	return &fastly.ServiceDetail{ActiveVersion: &fastly.Version{Number: new(3)}}, nil
+}
+
+// noActiveVersion reports a service with no active version.
+func noActiveVersion(_ context.Context, _ *fastly.GetServiceDetailsInput) (*fastly.ServiceDetail, error) {
+	return &fastly.ServiceDetail{}, nil
+}
+
+// getACLByName returns ACL "my_acl" with an ID that records the service
+// version it was looked up on, e.g. "123-v3", and an error for any other name.
+func getACLByName(_ context.Context, i *fastly.GetACLInput) (*fastly.ACL, error) {
+	if i.Name != "my_acl" {
+		return nil, testutil.Err
+	}
+	return &fastly.ACL{ACLID: new(fmt.Sprintf("123-v%d", i.ServiceVersion))}, nil
 }
